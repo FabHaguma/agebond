@@ -1,61 +1,15 @@
-# Migration Guide: Relationship & Gender Features
+# Existing AgeBond installations
 
-## What's New
+Open AgeBond at the same address in the same browser. Your saved family should appear automatically. **In English** replaces the previous AI tab. **Guided** remains available.
 
-AgeBond now includes enhanced relationship and gender features that make the AI more contextual and precise. Here's what changed:
+## Saved profiles
 
-### New Features
-1. **Clean Slate Start**: New users start with an empty family and add themselves first
-2. **Single Self Identity**: Only one person can have the "self" relationship
-3. **Gender Selection**: Each family member now has a gender (Male/Female)
-4. **Simplified Relationships**: Streamlined relationship types (parent, sibling, child, etc.)
-5. **Gender Context**: AI uses gender to provide accurate relationship terms (father/mother, brother/sister)
-6. **Personal Perspective**: The app works from your point of view as the main person
-7. **Enhanced Natural Language**: More precise AI responses using gender-aware relationship context
+AgeBond keeps the original `agebond-family-storage` key, member IDs, birth dates and events. Older records with the ID `you` and no relationship are treated as your own profile. Gendered labels such as “mother” map to the corresponding relationship and gender. A missing event list is treated as empty.
 
-### Automatic Migration
+Select a person and choose **Edit profile** to check relationships and gender. If a profile has no gender saved and no gendered relationship, AgeBond retains the previous Male default. Choose **Add yourself** if your own profile is missing. Clearing site data erases saved families.
 
-If you were already using AgeBond, your existing data will be automatically migrated:
-- Existing family members will be assigned "Male" gender by default
-- Complex relationship types will be simplified (e.g., "mother" becomes "parent" with "Female" gender)
-- You can update both relationships and gender by clicking on them in the Family Panel
+## Frontend release
 
-### How to Set Relationships and Gender
+The public route stays at `/`. No database change is needed. The app calculates questions locally. The production Compose project serves the static frontend through Nginx on port 80. The build uses Node 22 and requires no Gemini key or proxy.
 
-1. **For New Members**: Select both relationship and gender when adding them
-2. **For Existing Members**: Click on the relationship or gender text in the Family Panel to edit
-3. **Simplified Relationships**: parent, child, sibling, spouse, grandparent, uncle, aunt, cousin, etc.
-4. **Gender Options**: Male or Female
-
-### AI Query Examples
-
-**Enhanced with Gender Context:**
-- "When will my brother be 30?" (AI knows it's a male sibling)
-- "How old will my mom be when I turn 25?" (AI knows it's a female parent)
-- "When will my dad and I have the same combined age as my grandmother?" (AI understands all gender contexts)
-
-### Benefits
-
-1. **Clean Setup**: New users get a guided setup experience
-2. **Single Identity**: Prevents confusion with multiple "self" persons
-3. **More Natural**: Ask questions the way you naturally think about family
-4. **Personal Context**: AI responses are tailored to your perspective
-5. **Better Understanding**: AI can distinguish between "my mom" and "John's mom"
-6. **Precise Context**: Gender + relationship provides exact relationship understanding
-7. **Relationship Memory**: The app remembers who is who in your family
-
-### For New Users
-
-- Start with a welcome screen explaining the app
-- Add yourself first to establish your identity
-- Then add family members with relationships to you
-- Enjoy a clean, personalized experience from the start
-
-### Troubleshooting
-
-If you experience any issues:
-1. Check that relationships are set correctly in the Family Panel
-2. Make sure "You" is designated as the main person
-3. Clear browser storage and re-add family members if needed
-
-The relationship system is designed to be backward compatible, so all your existing queries and calculations will continue to work as before.
+For a frontend release, check the root page, the configured `/health` endpoint, a saved family and a sample question. Verify that asking a question sends no request to `/api/`. To roll back the interface, restore the previous frontend build on the same origin and leave browser storage intact.

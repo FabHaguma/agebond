@@ -7,14 +7,16 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
+    "@fontsource-variable/dm-sans": "^6.0.1",
+    "@fontsource-variable/fraunces": "^6.0.2",
     "date-fns": "^4.1.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-markdown": "^10.1.0",
     "uuid": "^11.1.0",
     "zustand": "^5.0.6"
   },

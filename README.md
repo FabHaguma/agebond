@@ -1,154 +1,51 @@
-# AgeBond - Family Age Relationship Calculator
+# AgeBond
 
-AgeBond is a React-based web application that helps you explore and calculate family age relationships through time. Ask questions about when family members will be certain ages, compare ages at different life events, and understand the temporal connections between family members.
+In the project folder on your computer, run the following with Node.js 22.12 or later and npm.
 
-## Features
-
-### 🧮 **Guided Mode**
-Use pre-defined question templates to calculate:
-- When someone will be a specific age
-- Age comparisons between family members
-- Ages at historical events
-- Combined age scenarios
-
-### ✨ **AI-Powered Natural Language Queries**
-Ask any age-related question about your family in plain English:
-- **Specific Calculations**: "When will I be the age my mom is now?"
-- **Age Comparisons**: "What's the age difference between me and my siblings?"
-- **Future Scenarios**: "How old will everyone be next Christmas?"
-- **Family Insights**: "Who's the oldest/youngest in my family?"
-- **Complex Queries**: "When will my and my sister's combined age equal mom's age?"
-- **General Questions**: "How old will my dad be in 10 years?"
-
-The AI intelligently chooses between template-based calculations for precision and open-ended responses for flexibility.
-
-### 👨‍👩‍👧‍👦 **Family Management**
-- Add family members with birth dates, relationships, and gender
-- Simplified relationship types (parent, sibling, etc.) with gender context
-- Track important life events
-- Persistent data storage in browser
-
-### 🔗 **Relationship-Aware AI**
-- The app works from your perspective as the main person
-- AI understands family relationships and gender for more natural responses
-- Simplified relationship types combined with gender create precise context
-- Use pronouns like "I", "me", "my mom", "my brother" in queries
-- **Enhanced AI**: Can answer both structured calculations and open-ended age questions
-- **Intelligent Routing**: Automatically chooses the best approach for each query type
-- Relationship context makes responses more personal and meaningful
-
-## Getting Started
-
-### Prerequisites
-- Node.js (v14 or higher)
-- npm or yarn
-
-### Installation
-
-1. Clone the repository
-```bash
-git clone <repository-url>
-cd agebond
-```
-
-2. Install dependencies
-```bash
-npm install
-```
-
-3. **[Optional] Enable AI Features**
-   - Get a Gemini API key from [Google AI Studio](https://makersuite.google.com/app/apikey)
-   - Copy `.env.example` to `.env`
-   - Add your API key: `VITE_GEMINI_API_KEY=your_key_here`
-
-4. Start the development server
-```bash
+```powershell
+npm ci
 npm run dev
 ```
 
-5. Open [http://localhost:5173](http://localhost:5173) in your browser
+Open the local address Vite prints. Choose **Try a sample family** and ask **How old was Mom when I was born?** Grace was 27 when Maya was born on April 15, 1994. If you already have profiles, open **How it works** to reach the sample.
 
-## First Time Setup
+## Your family
 
-1. **Welcome Screen**: You'll see a welcome screen explaining AgeBond's features
-2. **Add Yourself**: Start by adding your own information in the Family Panel
-3. **Add Family**: Once you've added yourself, add other family members
-4. **Start Calculating**: Use either Guided Mode or AI queries to explore age relationships
+Create your profile, then choose **Add person**. Select a name to edit their details or manage events. Use **Add an event** to save a dated milestone such as a graduation.
 
-## Usage
+AgeBond stores profiles and events under `agebond-family-storage` in this browser for this site. Different devices, browsers, domains and ports have separate storage. Clearing site data removes saved profiles. Sample edits use a separate in-memory store and disappear when you exit or refresh.
 
-### Adding Family Members
-1. **Start with Yourself**: On first use, add yourself to establish your identity
-2. **Add Family Members**: Use the Family Panel to add other family members
-3. **Set Relationships & Gender**: Choose relationship type and gender for each person
-4. **Edit Information**: Click on relationship or gender text to edit them later
-5. Simplified relationships: parent, sibling, child, grandparent, cousin, etc.
-6. Gender selection helps provide accurate context (Male/Female)
-3. Optionally add life events with dates
+## Questions
 
-### Asking Questions
+**In English** recognizes one age question at a time. Names, relationships and first-person wording work together. If more than one person matches, use a unique name. **Guided** lets you select a calculation and fill in people, dates, ages or saved events.
 
-**Guided Mode:**
-1. Select a question template from the dropdown
-2. Choose the relevant family members and events
-3. Click "Find the Answer"
+| Explore | Try with the sample family |
+| --- | --- |
+| Birthdays | How many days until my next birthday? |
+| Age gaps | How much older am I than my brother? |
+| Past events | How old was Dad at my graduation? |
+| Future milestones | How old will I be when Ella turns 18? |
+| Same age | When will I be the age my mom is now? |
+| Family ages | How old will everyone be next Christmas? |
+| Totals and averages | What is the combined age of my parents? |
+| Ratios | When will I be twice my daughter’s age? |
 
-**AI Mode (requires API key):**
-1. Switch to the "Ask AI ✨" tab
-2. Type your question in natural language
-3. Click "Ask AI ✨" to get your answer
+AgeBond uses your device’s calendar date and counts completed years. February 29 birthdays count on March 1 in other years. A year alone, such as “in 2030”, uses December 31. An ambiguous date such as 05/06/2030 needs a month name or an ISO date. For combined and double ages the calculator returns the current or next matching period, or the latest past one if none remain.
 
-## Example Queries
+## Development
 
-With the enhanced AI system, you can ask a wide variety of age-related questions:
+The React 19 frontend runs in Vite. Both question modes use local JavaScript, with no API key, model or question endpoint required. The existing site analytics script is independent of calculations.
 
-### Template-Based Precision Queries
-- "When will I be the age my mom is now?"
-- "How old was I when my sister was born?"
-- "When will I turn 30?"
-- "When will my brother be the age my dad is now?"
-- "When will my sister and I have the same combined age as my dad?"
+- [English patterns](src/utils/ageQuestions.js) map recognized questions to calculations. [Text and dates](src/utils/ageQuestionText.js) and [people and events](src/utils/ageQuestionPeople.js) handle language variations.
+- [Guided questions](src/utils/queryTemplates.js) use the same [calendar functions](src/utils/ageMath.js). The optional `today` argument accepts a fixed YYYY-MM-DD date for reproducible tests.
+- When adding a phrasing, add examples to [the parser tests](test/ageQuestions.test.js). Include a case that should ask for clarification.
 
-### Open-Ended Family Questions
-- "What's the age difference between me and my siblings?"
-- "Who's the oldest person in my family?"
-- "How old will everyone be next Christmas?"
-- "What will my mom's age be when I turn 50?"
-- "How many years apart are my parents?"
-- "What are all the current ages in my family?"
+```powershell
+npm test
+npm run lint
+npm run build
+```
 
-### Complex Scenarios
-- "When will I be twice my nephew's age?"
-- "How old was my grandmother when my mom was born?"
-- "What will be the average age of my family in 5 years?"
+Vite writes the static app to `dist/`. See [compatibility notes](MIGRATION.md) for existing profiles and deployment boundaries.
 
-The AI automatically determines whether to use precise template calculations or provide conversational answers based on your question type.
-
-## Technology Stack
-
-- **Frontend:** React 18, Vite
-- **State Management:** Zustand
-- **AI Integration:** Google Gemini API
-- **Styling:** CSS Modules
-- **Date Calculations:** Custom calculation engine
-
-## API Integration
-
-The AI features use Google's Gemini API to parse natural language queries and map them to structured calculations. The system:
-
-1. Analyzes your question using AI
-2. Identifies relevant family members and events
-3. Maps to appropriate calculation templates
-4. Executes the calculation and returns a natural answer
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
+Licensed under [Apache 2.0](LICENSE).

@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for Vite React frontend
 
 # Stage 1: Build the React application
-FROM node:18-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -13,10 +13,6 @@ RUN npm ci
 
 # Copy the rest of the application source code
 COPY . .
-
-# Set the build-time argument for the API key
-ARG VITE_GEMINI_API_KEY
-ENV VITE_GEMINI_API_KEY=$VITE_GEMINI_API_KEY
 
 # Build the application
 RUN npm run build

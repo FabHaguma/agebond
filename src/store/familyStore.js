@@ -1,139 +1,86 @@
-import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import { v4 as uuidv4 } from 'uuid';
+import { createStore } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { v4 as uuid } from 'uuid';
 
-// Available relationship types (simplified with gender-neutral terms)
 export const RELATIONSHIP_TYPES = [
   'parent', 'child', 'sibling', 'spouse', 'partner',
   'grandparent', 'grandchild',
   'uncle', 'aunt', 'cousin', 'nephew', 'niece',
   'stepparent', 'stepchild', 'stepsibling',
-  'in-law', 'friend', 'other'
+  'in-law', 'friend', 'other',
 ];
 
-// Gender options
-export const GENDER_OPTIONS = ['Male', 'Female'];
+// Older profiles could have a gendered label instead of the two separate fields.
+const oldRelationships = {
+  mother: ['parent', 'Female'], father: ['parent', 'Male'],
+  daughter: ['child', 'Female'], son: ['child', 'Male'],
+  sister: ['sibling', 'Female'], brother: ['sibling', 'Male'],
+  grandmother: ['grandparent', 'Female'], grandfather: ['grandparent', 'Male'],
+  granddaughter: ['grandchild', 'Female'], grandson: ['grandchild', 'Male'],
+  wife: ['spouse', 'Female'], husband: ['spouse', 'Male'],
+};
 
-// Start with empty family data - users create their own identity first
-const initialFamilyData = [];
+function restoreMember(member) {
+  const legacy = oldRelationships[member.relationship];
+  return {
+    ...member,
+    events: member.events ?? [],
+    relationship: legacy?.[0] || member.relationship || (member.id === 'you' ? 'self' : 'other'),
+    gender: legacy?.[1] || member.gender || 'Male',
+  };
+}
 
-export const useFamilyStore = create(
-  persist(
-    (set, get) => ({
-      family: initialFamilyData,
-      
-      // Migration function to add relationships to existing data
-      _hasHydrated: false,
-      setHasHydrated: (state) => {
-        set({ _hasHydrated: state });
-      },
-      
-      // Migrate existing data to include relationships and gender
-      migrateData: () => {
-        set((state) => ({
-          family: state.family.map((member) => ({
-            ...member,
-            relationship: member.relationship || (member.id === 'you' ? 'self' : 'other'),
-            gender: member.gender || 'Male' // Default gender for existing members
-          }))
-        }));
-      },
-      
-      addMember: (name, dob, relationship = 'other', gender = 'Male') => {
-        // If trying to add a "self" person, ensure no other "self" exists
-        if (relationship === 'self') {
-          const existingSelf = get().family.find(member => member.relationship === 'self');
-          if (existingSelf) {
-            throw new Error('Only one person can have the "self" relationship. Please update the existing person instead.');
-          }
+const familyState = (initialFamily) => (set) => {
+  function changeMember(id, update) {
+    set(({ family }) => ({
+      family: family.map(member => member.id === id ? update(member) : member),
+    }));
+  }
+
+  return {
+    family: initialFamily,
+    saveMember({ id, name, dob, relationship, gender }) {
+      const fields = { name: name.trim(), dob, relationship, gender };
+      set(({ family }) => {
+        if (relationship === 'self' && family.some(m => m.relationship === 'self' && m.id !== id)) {
+          throw new Error('You already have a profile.');
         }
-        
-        const newMember = { id: uuidv4(), name, dob, relationship, gender, events: [] };
-        set((state) => ({ family: [...state.family, newMember] }));
-      },
+        return {
+          family: id
+            ? family.map(m => m.id === id ? { ...m, ...fields } : m)
+            : [...family, { id: uuid(), ...fields, events: [] }],
+        };
+      });
+    },
+    removeMember(id) {
+      set(({ family }) => ({ family: family.filter(member => member.id !== id) }));
+    },
+    addEvent(memberId, title, date) {
+      const event = { id: uuid(), title: title.trim(), date };
+      changeMember(memberId, member => ({ ...member, events: [...member.events, event] }));
+    },
+    removeEvent(memberId, id) {
+      changeMember(memberId, member => ({ ...member, events: member.events.filter(e => e.id !== id) }));
+    },
+  };
+};
 
-      removeMember: (memberId) => {
-        set((state) => ({
-          family: state.family.filter((member) => member.id !== memberId),
-        }));
-      },
+export const familyStore = createStore(persist(familyState([]), {
+  name: 'agebond-family-storage',
+  partialize: ({ family }) => ({ family }),
+  merge(saved, initial) {
+    const family = (saved?.family ?? []).map(restoreMember);
+    return { ...initial, family };
+  },
+}));
 
-      addEvent: (memberId, title, date) => {
-        set((state) => ({
-          family: state.family.map((member) =>
-            member.id === memberId
-              ? {
-                  ...member,
-                  events: [...member.events, { id: uuidv4(), title, date }],
-                }
-              : member
-          ),
-        }));
-      },
-
-      removeEvent: (memberId, eventId) => {
-        set((state) => ({
-          family: state.family.map((member) =>
-            member.id === memberId
-              ? {
-                  ...member,
-                  events: member.events.filter((event) => event.id !== eventId),
-                }
-              : member
-          ),
-        }));
-      },
-
-      updateMemberRelationship: (memberId, relationship) => {
-        // If trying to set someone as "self", ensure no other "self" exists
-        if (relationship === 'self') {
-          const existingSelf = get().family.find(member => member.relationship === 'self' && member.id !== memberId);
-          if (existingSelf) {
-            throw new Error('Only one person can have the "self" relationship. Please update the existing person instead.');
-          }
-        }
-        
-        set((state) => ({
-          family: state.family.map((member) =>
-            member.id === memberId
-              ? { ...member, relationship }
-              : member
-          ),
-        }));
-      },
-
-      updateMemberGender: (memberId, gender) => {
-        set((state) => ({
-          family: state.family.map((member) =>
-            member.id === memberId
-              ? { ...member, gender }
-              : member
-          ),
-        }));
-      },
-
-      getMemberById: (id) => {
-        return get().family.find(member => member.id === id);
-      },
-
-      getMainPerson: () => {
-        return get().family.find(member => member.relationship === 'self');
-      },
-
-      hasMainPerson: () => {
-        return get().family.some(member => member.relationship === 'self');
-      },
-    }),
-    {
-      name: 'agebond-family-storage', // name of the item in the storage (must be unique)
-      storage: createJSONStorage(() => localStorage), // (optional) by default, 'localStorage' is used
-      onRehydrateStorage: () => (state) => {
-        // Migrate data after rehydration
-        if (state) {
-          state.migrateData();
-          state.setHasHydrated(true);
-        }
-      },
-    }
-  )
-);
+// A disposable store keeps demo edits entirely separate from the visitor's saved family.
+export const createSampleStore = () => createStore(familyState([
+  { id: 'maya', name: 'Maya', dob: '1994-04-15', relationship: 'self', gender: 'Female',
+    events: [{ id: 'graduation', title: 'Graduation', date: '2016-06-11' }] },
+  { id: 'grace', name: 'Grace', dob: '1966-08-24', relationship: 'parent', gender: 'Female',
+    events: [{ id: 'wedding', title: 'Wedding', date: '1990-09-22' }] },
+  { id: 'james', name: 'James', dob: '1963-02-02', relationship: 'parent', gender: 'Male', events: [] },
+  { id: 'leo', name: 'Leo', dob: '1998-10-07', relationship: 'sibling', gender: 'Male', events: [] },
+  { id: 'ella', name: 'Ella', dob: '2020-05-27', relationship: 'child', gender: 'Female', events: [] },
+]));
