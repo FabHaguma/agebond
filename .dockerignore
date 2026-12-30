@@ -55,3 +55,6 @@ coverage
 
 # Misc
 .eslintcache
+
+# Saved questions (local development)
+server/data

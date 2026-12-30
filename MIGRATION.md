@@ -10,6 +10,6 @@ Select a person and choose **Edit profile** to check relationships and gender. I
 
 ## Frontend release
 
-The public route stays at `/`. No database change is needed. The app calculates questions locally. The production Compose project serves the static frontend through Nginx on port 80. The build uses Node 22 and requires no Gemini key or proxy.
+The public route stays at `/`. The app calculates questions locally. The production Compose project serves the static frontend through Nginx on port 80 and passes `/api/` to the `backend` service. That service saves unanswered English questions in SQLite on the `agebond_data` volume and creates the database on first start. Keep that volume when redeploying. The build uses Node 22 and requires no Gemini key.
 
-For a frontend release, check the root page, the configured `/health` endpoint, a saved family and a sample question. Verify that asking a question sends no request to `/api/`. To roll back the interface, restore the previous frontend build on the same origin and leave browser storage intact.
+For a frontend release, check the root page, the configured `/health` endpoint, a saved family and a sample question. Verify that an answered question sends no request to `/api/`, and that an unanswered one appears in `sudo docker exec agebond-backend node questions.js list`. To roll back the interface, restore the previous frontend build on the same origin and leave browser storage intact.

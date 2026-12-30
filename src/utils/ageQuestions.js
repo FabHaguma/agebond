@@ -411,20 +411,21 @@ function run(intents, family, today) {
 
 /**
  * Answer a plain-English question about `family` (the familyStore array).
- * `today` is a local 'YYYY-MM-DD' date. Returns { description } or { error }.
+ * `today` is a local 'YYYY-MM-DD' date. Returns { description } or { error, reason, skeleton? }.
+ * `reason` says which stage failed; `skeleton` is the question as the rules saw it.
  */
 export function answerQuestion(text, family, today = todayISO()) {
   if (/\d[.,]\d|(?:^|\s)[−-]\s*\d/.test(text)) {
-    return { error: 'Use whole, positive numbers. For example, try “in 18 months” or “10 years ago”.' };
+    return { error: 'Use whole, positive numbers. For example, try “in 18 months” or “10 years ago”.', reason: 'number-format' };
   }
   const question = stripPoliteness(normalize(text));
-  if (!question) return { error: `Please type a question, such as ${EXAMPLES}` };
-  if (/[@~]\d/.test(question)) return { error: UNSUPPORTED };
-  if (!Array.isArray(family) || !family.length) return { error: 'Add yourself and your family first, then ask again.' };
-  if (!toISO(...String(today).split('-').map(Number))) return { error: "Today's date is not valid." };
+  if (!question) return { error: `Please type a question, such as ${EXAMPLES}`, reason: 'empty' };
+  if (/[@~]\d/.test(question)) return { error: UNSUPPORTED, reason: 'reserved-characters' };
+  if (!Array.isArray(family) || !family.length) return { error: 'Add yourself and your family first, then ask again.', reason: 'no-family' };
+  if (!toISO(...String(today).split('-').map(Number))) return { error: "Today's date is not valid.", reason: 'invalid-today' };
 
   const dated = extractDate(question, today);
-  if (dated.error) return { error: dated.error };
+  if (dated.error) return { error: dated.error, reason: 'date' };
 
   const plans = new Map();
   let firstProblem;
@@ -439,7 +440,16 @@ export function answerQuestion(text, family, today = todayISO()) {
     }
   }
 
-  if (plans.size > 1) return { error: 'That could mean more than one thing. Please use full names and rephrase.' };
-  if (plans.size === 1) return run([...plans.values()][0], family, today);
-  return { error: firstProblem ?? explainNoMatch(readings.at(-1)) };
+  const { skeleton } = readings.at(-1);
+  if (plans.size > 1) {
+    return { error: 'That could mean more than one thing. Please use full names and rephrase.', reason: 'ambiguous', skeleton };
+  }
+  if (plans.size === 1) {
+    const result = run([...plans.values()][0], family, today);
+    return result.error ? { ...result, reason: 'calculation', skeleton } : result;
+  }
+  // "needs-detail": a rule matched but a person, event or date was missing. "not-understood": no rule matched.
+  return firstProblem
+    ? { error: firstProblem, reason: 'needs-detail', skeleton }
+    : { error: explainNoMatch(readings.at(-1)), reason: 'not-understood', skeleton };
 }

@@ -1,0 +1,16 @@
+{
+  "name": "agebond-server",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "questions": "node questions.js"
+  },
+  "dependencies": {
+    "express": "^4.19.0"
+  }
+}

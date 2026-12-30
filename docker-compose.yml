@@ -5,9 +5,30 @@ services:
       dockerfile: Dockerfile
     container_name: agebond-frontend
     restart: unless-stopped
+    depends_on:
+      - backend
     networks:
       - caddy_network
+      - internal
+
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: agebond-backend
+    restart: unless-stopped
+    environment:
+      QUESTIONS_DB: /app/data/questions.db
+    volumes:
+      - agebond_data:/app/data
+    networks:
+      - internal
 
 networks:
   caddy_network:
     external: true
+  internal:
+    driver: bridge
+
+volumes:
+  agebond_data:

@@ -78,6 +78,7 @@ function App() {
             <section><ShieldCheck /><div>
               <h3>Keep your details local</h3>
               <p>Questions are calculated here. Family profiles stay in this browser, so clearing site data will erase them. Sample changes disappear when you exit.</p>
+              <p>If AgeBond can’t answer an English question, the text you typed is sent to us, including any names in it, so we can improve the app.</p>
             </div></section>
           </div>
           <button className="primary" onClick={() => setHelpOpen(false)}>Got it</button>

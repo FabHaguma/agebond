@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, CakeSlice, CalendarDays, ChevronRight, History, MessageCircle, SlidersHorizontal, UsersRound } from 'lucide-react';
 import { answerQuestion } from '../../utils/ageQuestions';
+import { reportTrickyQuestion } from '../../utils/trickyQuestions';
 import { ageOn, nextBirthday } from '../../utils/ageMath';
 import { format, parseISO } from 'date-fns';
 import { Guided } from './Guided';
@@ -46,7 +47,15 @@ export function QuestionPanel({ family, onAdd }) {
 
   function ask(question) {
     setText(question);
-    show(answerQuestion(question, family));
+    const result = answerQuestion(question, family);
+    if (result.error) reportTrickyQuestion(question, result);
+    show(result);
+  }
+
+  function tryGuided() {
+    reportTrickyQuestion(text, result, true);
+    setGuided(true);
+    show(null);
   }
 
   return (
@@ -83,7 +92,7 @@ export function QuestionPanel({ family, onAdd }) {
               <h3>{result.error ? 'Let’s clarify' : 'Answer'}</h3>
               <p>{result.error || result.description}</p>
               {result.error && !guided && (
-                <button className="text-button" onClick={() => { setGuided(true); show(null); }}>
+                <button className="text-button" onClick={tryGuided}>
                   Try Guided <ChevronRight size={17} />
                 </button>
               )}
