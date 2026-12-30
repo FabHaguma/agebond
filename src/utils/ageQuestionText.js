@@ -59,7 +59,13 @@ export function normalize(text) {
     .replace(/\bi'?m\b/g, 'i am')
     .replace(/'ll\b/g, ' will')
     .replace(/'re\b/g, ' are')
-    .replace(/\bgonna\b/g, 'going to');
+    .replace(/\bgonna\b/g, 'going to')
+    .replace(/\b(every(?:one|body)|any(?:one|body))s\b/g, "$1's")
+    .replace(/\bwanna\b/g, 'want to')
+    .replace(/\bb-?day(s?)\b/g, 'birthday$1')
+    .replace(/\byrs?\b/g, 'years')
+    .replace(/\bgrown[ -]?up(s?)\b/g, 'grownup$1')
+    .replace(/\b(?:cuz|cos|coz)\b/g, 'because');
 
   return digits(plain)
     .replace(/(?<!\d)-|-(?!\d)/g, ' ')
@@ -72,13 +78,13 @@ export function normalize(text) {
 }
 
 const LEAD_INS = [
-  /^(?:(?:hey|hi|hello|ok|okay|so|and|also|please)[, ]+)+/,
+  /^(?:(?:hey|hi|hello|ok|okay|so|and|also|please|lol|haha|hmm|well|but)[, ]+)+/,
   /^(?:(?:can|could|would|will) you (?:please )?(?:tell|show|give) (?:me|us)|(?:tell|show|give) me|do you know|i (?:want|would like|'d like) to know|i wonder|calculate|work out|find out|figure out) /,
 ];
 
 export function stripPoliteness(text) {
   return LEAD_INS.reduce((result, pattern) => result.replace(pattern, ''), text)
-    .replace(/[, ]+(?:please|thanks|thank you)$/, '');
+    .replace(/(?:[, ]+(?:please|thanks|thank you|lol|haha|again))+$/, '');
 }
 
 // --- Dates ----------------------------------------------------------------
@@ -91,9 +97,11 @@ const monthNumber = (word) => MONTH_NAMES.findIndex((name) => name.startsWith(wo
 
 const ON = '(?:(?:on|as of|by) )?';
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
-const HOLIDAYS = { 'christmas eve': [12, 24], christmas: [12, 25], 'new year eve': [12, 31], 'new year': [1, 1] };
+const HOLIDAYS = {
+  halloween: [10, 31], 'valentine': [2, 14], 'christmas eve': [12, 24], christmas: [12, 25], 'new year eve': [12, 31], 'new year': [1, 1],
+};
 
-function shift(iso, amount, unit) {
+export function shift(iso, amount, unit) {
   const [year, month, day] = iso.split('-').map(Number);
   if (unit === 'day' || unit === 'week') {
     const moved = new Date(Date.UTC(year, month - 1, day + amount * (unit === 'week' ? 7 : 1)));
@@ -104,12 +112,24 @@ function shift(iso, amount, unit) {
   return toISO(lastDay.getUTCFullYear(), lastDay.getUTCMonth() + 1, Math.min(day, lastDay.getUTCDate()));
 }
 
-function holiday(today, isPastTense, modifier, name, year) {
-  const key = name.replace(/xmas/, 'christmas').replace(/christmas day/, 'christmas')
-    .replace(/new year'?s?/, 'new year').replace(/ day$/, '');
-  const [month, day] = HOLIDAYS[key];
+// Easter Sunday in the Gregorian calendar (Meeus/Jones/Butcher algorithm, with its usual letters).
+function easter(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const g = Math.floor((8 * b + 13) / 25);
+  const h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return toISO(year, Math.floor(n / 31), (n % 31) + 1);
+}
+
+export function holiday(today, isPastTense, modifier, name, year) {
+  const key = name.replace(/xmas/, 'christmas').replace(/christmas day/, 'christmas').replace(/ sunday$/, '')
+    .replace(/new year'?s?/, 'new year').replace(/valentine'?s?/, 'valentine').replace(/ day$/, '');
   const thisYear = Number(today.slice(0, 4));
-  const inYear = (value) => toISO(value, month, day);
+  const inYear = (value) => (key === 'easter' ? easter(value) : toISO(value, ...HOLIDAYS[key]));
   if (year) return inYear(Number(year));
   if (modifier === 'next') return inYear(inYear(thisYear) > today ? thisYear : thisYear + 1);
   if (modifier === 'last') return inYear(inYear(thisYear) < today ? thisYear : thisYear - 1);
@@ -125,6 +145,19 @@ function relative(today, word, unit, direction) {
   return amount > 1000 ? null : shift(today, amount * direction, unit);
 }
 
+const lastDayOf = (year, month) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+
+// Seasons follow the calendar months of the northern hemisphere. Like a bare year, a season or a
+// month means its last day, and the answer always shows the exact date that was used.
+const SEASON_ENDS = { winter: 2, spring: 5, summer: 8, fall: 11, autumn: 11 };
+
+function season(today, way, name) {
+  const year = Number(today.slice(0, 4));
+  const inYear = (value) => lastDayOf(value, SEASON_ENDS[name]);
+  if (way === 'last') return inYear(inYear(year) < today ? year : year - 1);
+  return inYear(inYear(year) > today ? year : year + 1);
+}
+
 // Each rule is [pattern, (match, today, isPastTense) => 'YYYY-MM-DD' | null | { error }].
 const DATE_RULES = [
   [`${ON}(\\d{4})-(\\d{1,2})-(\\d{1,2})`, ([, y, m, d]) => toISO(+y, +m, +d)],
@@ -136,8 +169,15 @@ const DATE_RULES = [
   }],
   [`${ON}(?:the )?${DAY}(?: of)? ${MONTH},? (\\d{4})`, ([, d, m, y]) => toISO(+y, monthNumber(m), +d)],
   [`${ON}${MONTH} (?:the )?${DAY},? (\\d{4})`, ([, m, d, y]) => toISO(+y, monthNumber(m), +d)],
+  ['(?:at |by )?(?:the )?end of (?:the year )?(\\d{4})', ([, year]) => toISO(+year, 12, 31)],
+  ['(?:at |by )?(?:the )?(?:start|beginning) of (?:the year )?(\\d{4})', ([, year]) => toISO(+year, 1, 1)],
+  ["(\\d+) (christmas|xmas|new year|easter|halloween)(?:e?s|s'|'s)? ago", ([, count, name], today, isPast) => {
+    const latest = holiday(today, isPast, 'last', name);
+    return +count > 0 && +count <= 1000 ? `${Number(latest.slice(0, 4)) - count + 1}${latest.slice(4)}` : null;
+  }],
+  ['(?:(?:in|during|over) )?(?:the )?(last|next) (winter|spring|summer|fall|autumn)', ([, way, name], today) => season(today, way, name)],
   [
-    "(?:(?:on|at|by|for|over) )?(?:(next|last|this) )?(christmas eve|christmas(?: day)?|xmas|new year'?s? eve|new year'?s?(?: day)?)(?: (?:(?:in|of) )?(\\d{4}))?",
+    "(?:(?:on|at|by|for|over) )?(?:(next|last|this) )?(christmas eve|christmas(?: day)?|xmas|easter(?: sunday)?|halloween|valentine'?s?(?: day)?|new year'?s? eve|new year'?s?(?: day)?)(?: (?:(?:in|of) )?(\\d{4}))?",
     ([, modifier, name, year], today, isPast) => holiday(today, isPast, modifier, name, year),
   ],
   [
@@ -158,6 +198,9 @@ const DATE_RULES = [
   [`(?:on|in|by) ${MONTH} (?:the )?${DAY}`, ([, m, d]) => ({
     error: `Which year? Please ask again with a full date, such as "on ${capitalise(MONTH_NAMES[monthNumber(m) - 1])} ${d}, 2030".`,
   })],
+  [`(?:(?:in|by|during|since) |(?<=\\bdue ))(?:the end of )?${MONTH},? (\\d{4})`, ([, month, year]) => (
+    +year >= 1000 ? lastDayOf(+year, monthNumber(month)) : null
+  )],
   [`(?:on|in|by) ${MONTH}(?: \\d{4})?`, () => ({
     error: 'Please give a full date with day, month and year, such as "May 1, 2030".',
   })],

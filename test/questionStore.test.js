@@ -56,8 +56,8 @@ test('every unanswered question produces a valid report', () => {
     'How old is @0?': 'reserved-characters',
     'How old was I on 05/06/2018?': 'date',
     'How old is my grandma?': 'needs-detail',
-    'When is Marie’s half birthday?': 'not-understood',
-    'How old was I in 1980?': 'calculation',
+    'How tall is Marie?': 'not-understood',
+    'When will I turn 200?': 'calculation',
   };
   for (const [question, reason] of Object.entries(cases)) {
     const result = answerQuestion(question, family, '2030-06-15');

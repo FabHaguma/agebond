@@ -21,7 +21,7 @@ const PEOPLE = {
   atBirthday: [2, 2],
   sameAge: [2, 2],
   twice: [2, 2],
-  combined: [3, 3],
+  combined: [3, Infinity],
 };
 
 class InputError extends Error {}
@@ -43,13 +43,13 @@ function isDate(value) {
   return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === value;
 }
 
-function dayBefore(date) {
+export function dayBefore(date) {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
 }
 
 // The date someone turns `age`. February 29 birthdays fall on March 1 in non-leap years.
-function birthdayAt(dob, age) {
+export function birthdayAt(dob, age) {
   const year = Number(dob.slice(0, 4)) + age;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const monthDay = dob.slice(5) === '02-29' && !leap ? '03-01' : dob.slice(5);
@@ -71,16 +71,16 @@ export function nextBirthday(dob, date = todayISO()) {
   return candidate >= date ? candidate : birthdayAt(dob, age + 1);
 }
 
-const formatDate = (date) =>
+export const formatDate = (date) =>
   `${MONTHS[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8))}, ${date.slice(0, 4)}`;
 
-const ageText = (age) => (age === 0 ? 'under 1' : String(age));
+export const ageText = (age) => (age === 0 ? 'under 1' : String(age));
 
-const years = (count) => `${count} year${count === 1 ? '' : 's'}`;
+export const years = (count) => `${count} year${count === 1 ? '' : 's'}`;
 
 // Measure from an anniversary, then count calendar months and leftover days.
 // Work in UTC so crossing a daylight saving boundary never changes the day count.
-function duration(start, end, unit) {
+export function duration(start, end, unit) {
   const label = (n, name) => `${n} ${name}${n === 1 ? '' : 's'}`;
   const days = (from) => (Date.parse(end) - from) / 86400000;
   const parts = [];
@@ -107,12 +107,12 @@ function duration(start, end, unit) {
   return parts.length ? new Intl.ListFormat('en-GB').format(parts) : '0 days';
 }
 
-const listNames = (people) => {
+export const listNames = (people) => {
   const names = people.map((person) => person.name);
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 };
 
-const leapNote = (person, date) =>
+export const leapNote = (person, date) =>
   person.dob.slice(5) === '02-29' && date.slice(5) === '03-01'
     ? ' (Born on February 29, so March 1 counts in non-leap years.)'
     : '';
@@ -208,7 +208,7 @@ function describeRange(people, ranges, today, wording) {
 
 function answer(intent, family, today) {
   const people = selectPeople(intent, family, today);
-  const [first, second, third] = people;
+  const [first, second] = people;
   const { type } = intent;
   if (intent.date && !isDate(intent.date)) fail('Please enter a valid date.');
   const at = intent.date || today;
@@ -347,31 +347,37 @@ function answer(intent, family, today) {
     }
 
     case 'combined': {
-      const names = `${first.name} and ${second.name}'s combined ages`;
-      // The first two ages minus the third can dip by at most 1, so 2 or more is final.
-      const ranges = matchingRanges(people, ([a, b, c]) => a + b === c, ([a, b, c]) => a + b - c >= 2);
+      // Everyone but the last person is added up and compared with the last.
+      const group = people.slice(0, -1);
+      const target = people.at(-1);
+      const names = `${listNames(group)}'s combined ages`;
+      const list = (items) => new Intl.ListFormat('en-GB').format(items);
+      const when = (ages, verb) => list(people.map((person, i) => `${person.name}${i ? '' : ` ${verb}`} ${ages[i]}`));
+      const excess = (ages) => ages.slice(0, -1).reduce((sum, age) => sum + age, 0) - ages.at(-1);
+      // The sum minus the last age can dip by at most 1, so 2 or more is final.
+      const ranges = matchingRanges(people, (ages) => excess(ages) === 0, (ages) => excess(ages) >= 2);
       return describeRange(people, ranges, today, {
-        never: `Counting completed years, ${names} never equal ${third.name}'s age.`,
-        present: ([a, b, c]) =>
-          `Right now, ${first.name} (${a}) and ${second.name} (${b}) add up to ${third.name}'s age (${c}).`,
-        future: ([a, b, c], date) =>
-          `${names} will equal ${third.name}'s age on ${date}, when ${first.name} will be ${a}, ${second.name} ${b} and ${third.name} ${c}.`,
-        past: ([a, b, c], date) =>
-          `${names} last equaled ${third.name}'s age on ${date}, when ${first.name} was ${a}, ${second.name} ${b} and ${third.name} ${c}.`,
+        never: `Counting completed years, ${names} never equal ${target.name}'s age.`,
+        present: (ages) =>
+          `Right now, ${list(group.map((person, i) => `${person.name} (${ages[i]})`))} add up to ${target.name}'s age (${ages.at(-1)}).`,
+        future: (ages, date) => `${names} will equal ${target.name}'s age on ${date}, when ${when(ages, 'will be')}.`,
+        past: (ages, date) => `${names} last equaled ${target.name}'s age on ${date}, when ${when(ages, 'was')}.`,
       });
     }
 
     case 'twice': {
+      const times = intent.times ?? 2;
+      const multiple = times === 2 ? 'twice' : `${times} times`;
       // Age 0 is skipped: "twice 0" is not a useful answer.
-      const ranges = matchingRanges(people, ([a, b]) => b > 0 && a === 2 * b, ([a, b]) => a - 2 * b <= -2);
+      const ranges = matchingRanges(people, ([a, b]) => b > 0 && a === times * b, ([a, b]) => a - times * b <= -2);
       const reason = first.dob > second.dob ? `${first.name} is younger than ${second.name}, so ` : '';
       return describeRange(people, ranges, today, {
-        never: `${reason}${first.name} is never twice ${second.name}'s age in completed years.`,
-        present: ([a, b]) => `Right now, ${first.name} (${a}) is twice ${second.name}'s age (${b}).`,
+        never: `${reason}${first.name} is never ${multiple} ${second.name}'s age in completed years.`,
+        present: ([a, b]) => `Right now, ${first.name} (${a}) is ${multiple} ${second.name}'s age (${b}).`,
         future: ([a, b], date) =>
-          `${first.name} will be twice ${second.name}'s age on ${date}, when ${first.name} will be ${a} and ${second.name} ${b}.`,
+          `${first.name} will be ${multiple} ${second.name}'s age on ${date}, when ${first.name} will be ${a} and ${second.name} ${b}.`,
         past: ([a, b], date) =>
-          `${first.name} was last twice ${second.name}'s age on ${date}, when ${first.name} was ${a} and ${second.name} ${b}.`,
+          `${first.name} was last ${multiple} ${second.name}'s age on ${date}, when ${first.name} was ${a} and ${second.name} ${b}.`,
       });
     }
 
@@ -381,7 +387,7 @@ function answer(intent, family, today) {
 }
 
 /**
- * Answer an intent `{ type, ids, age?, date?, eventId? }` about `family`.
+ * Answer an intent `{ type, ids, age?, date?, eventId?, times? }` about `family`.
  * Returns `{ description, date?, age? }`, or `{ error }` when it can't be answered.
  */
 export function calculateAge(intent, family, today = todayISO()) {

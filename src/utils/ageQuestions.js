@@ -1,49 +1,22 @@
 // Deterministic English question parser: text -> intent(s) -> calculateAge().
 // Every rule must match the whole question, so unsupported wording gets a clarification
-// instead of a guess. To support a new phrasing, add a pattern to RULES below.
-//
-// Pattern slots: <name:p> one person, <name:g> people joined by and/or, <name:n> number,
-// <name:e> saved event, <name=a|b> a captured word. A "'s" in a pattern is optional.
+// instead of a guess. To support a new phrasing, add a pattern to RULES below,
+// or to the matching file in rules/. ageRuleKit.js explains how rules and patterns work.
 import { ageOn, calculateAge, nextBirthday, todayISO } from './ageMath.js';
 import { extractDate, normalize, stripPoliteness, toISO } from './ageQuestionText.js';
 import { readQuestion } from './ageQuestionPeople.js';
+import {
+  AUX, COPULA, Clarify, UNTIL, WHEN, around, before, clarify, each, eventFor, everyoneOr, idsOf, one, person, rule, weddingOf,
+} from './ageRuleKit.js';
+import { FAMILY_EVENTS } from './rules/familyEvents.js';
+import { BIRTHDAYS } from './rules/birthdays.js';
+import { MILESTONES } from './rules/milestones.js';
+import { RANKINGS } from './rules/rankings.js';
+import { FUN_FACTS } from './rules/funFacts.js';
+import { AGE_SUMS } from './rules/ageSums.js';
 
 const EXAMPLES = '"How old is Mom?", "When will I turn 40?", "What is the age gap between me and Dad?" or "Who has the next birthday?"';
 const UNSUPPORTED = `I couldn't understand that question. Try ${EXAMPLES}`;
-
-class Clarify extends Error {}
-
-const clarify = (message) => {
-  throw new Clarify(message);
-};
-
-// --- Helpers used by the rules --------------------------------------------
-
-function idsOf(...lists) {
-  const refs = lists.flat().filter(Boolean);
-  const problem = refs.find((ref) => ref.problem);
-  if (problem) clarify(problem.problem);
-  return [...new Set(refs.flatMap((ref) => ref.ids))];
-}
-
-function one(ref) {
-  const ids = idsOf(ref);
-  if (ids.length !== 1) clarify(`That question needs one person, but "${ref.label}" means ${ids.length}. Please use a name.`);
-  return ids[0];
-}
-
-function person(context, id) {
-  const member = context.family.find((item) => item.id === id);
-  if (!toISO(...String(member.dob).split('-').map(Number))) clarify(`Please add a valid birth date for ${member.name}.`);
-  return member;
-}
-
-const everyoneOr = (context, ...lists) => {
-  const refs = lists.flat().filter(Boolean);
-  return refs.length ? idsOf(refs) : context.family.map((member) => member.id);
-};
-
-const each = (ids, build) => ids.map((id) => build(id));
 
 function ages({ who }, context) {
   const ids = everyoneOr(context, who);
@@ -61,9 +34,16 @@ const nextFor = (ids) => ({ type: 'nextBirthday', ids });
 
 function ageAtBirthday(who, childOrPerson, age) {
   return idsOf(childOrPerson).flatMap((second) => each(idsOf(who), (first) => (
-    first === second && age > 0
+    first === second
       ? { type: 'birthday', ids: [first], age }
       : { type: 'atBirthday', ids: [first, second], age }
+  )));
+}
+
+// "How old was everyone when I was born?" includes the newborn, whose own line gives the birth date.
+function ageAtBirth({ who, child }) {
+  return idsOf(child).flatMap((born) => each(idsOf(who), (id) => (
+    id === born ? { type: 'birthday', ids: [id], age: 0 } : { type: 'atBirthday', ids: [id, born], age: 0 }
   )));
 }
 
@@ -77,32 +57,24 @@ function onNextBirthday({ who, of }, context) {
   return each(ids, (first) => ({ type: 'atBirthday', ids: [first, target], age }));
 }
 
-function eventFor(event, owner) {
-  const ownerId = owner ? one(owner) : null;
-  const matches = ownerId ? event.matches.filter((item) => item.owner.id === ownerId) : event.matches;
-  const describe = (items) => items.map((item) => `${item.owner.name}'s ${item.title} (${item.date})`).join(', ');
-  if (!matches.length) clarify(`I couldn't find that event for ${owner.label}. Saved: ${describe(event.matches)}.`);
-  if (matches.length > 1) {
-    clarify(`More than one saved event is called "${event.title}": ${describe(matches)}. Say whose, such as "Mom's ${event.title}", or give each a different title.`);
-  }
-  return matches[0];
-}
-
-const atEvent = ({ who, owner, event }) => {
-  const { id } = eventFor(event, owner);
+const atEvent = ({ who, owner, event }, context) => {
+  const { id } = eventFor(event, owner, context);
   return each(idsOf(who), (first) => ({ type: 'atEvent', ids: [first], eventId: id }));
 };
 
-const VERB_TITLES = [[/^graduat/, /graduat/], [/married/, /wedding|marri/], [/^retire/, /retire/]];
+const VERB_TITLES = [[/^graduat/, /graduat/], [/^retire/, /retire/]];
 
 function atLifeEvent({ who, owner, verb }, context) {
+  const answerFor = (eventId) => each(idsOf(who), (first) => ({ type: 'atEvent', ids: [first], eventId }));
+  if (/married/.test(verb)) return answerFor(weddingOf(context, owner).id);
   const member = person(context, one(owner));
   const [, title] = VERB_TITLES.find(([pattern]) => pattern.test(verb));
   const matches = (member.events ?? []).filter((item) => title.test(String(item.title || item.name).toLowerCase()));
+  if (!matches.length && /^retire/.test(verb)) return null; // milestones.js uses the usual age.
   if (matches.length !== 1) {
     clarify(`${matches.length ? 'More than one event fits' : "I couldn't find a saved event"} for when ${member.name} ${verb}. Name the event, or add it under "Add an Event".`);
   }
-  return each(idsOf(who), (first) => ({ type: 'atEvent', ids: [first], eventId: matches[0].id }));
+  return answerFor(matches[0].id);
 }
 
 function missingEvent({ name }, context) {
@@ -112,8 +84,8 @@ function missingEvent({ name }, context) {
 
 const sameAge = ({ a, b }) => ({ type: 'sameAge', ids: [one(a), one(b)] });
 
-const sameAgeAtEvent = ({ a, b, owner, event }) => ({
-  type: 'sameAge', ids: [one(a), one(b)], eventId: eventFor(event, owner).id,
+const sameAgeAtEvent = ({ a, b, owner, event }, context) => ({
+  type: 'sameAge', ids: [one(a), one(b)], eventId: eventFor(event, owner, context).id,
 });
 
 function sameAgeWhenBorn({ a, b, child }, context) {
@@ -125,9 +97,10 @@ function sameAgeWhenBorn({ a, b, child }, context) {
 }
 
 function combined({ a, b, c }) {
-  const pair = idsOf(a, b);
-  if (pair.length !== 2) clarify('Combined age questions need exactly two people, such as "me and my sister".');
-  return { type: 'combined', ids: [...pair, one(c)] };
+  const target = one(c);
+  const group = idsOf(a, b).filter((id) => id !== target);
+  if (group.length < 2) clarify('Combined age questions need at least two people, such as "me and my sister".');
+  return { type: 'combined', ids: [...group, target] };
 }
 
 const twice = ({ a, b }) => ({ type: 'twice', ids: [one(a), one(b)] });
@@ -161,43 +134,17 @@ const aggregate = ({ who, kind }, context) => ({
 
 // --- Pattern fragments ----------------------------------------------------
 
-const WHEN = '(?:when|what (?:year|date|day)|on what (?:date|day)|in what year)';
-const AUX = '(?:will|would|did|does|do)';
-const COPULA = '(?:is|am|are)';
-const UNTIL = 'how (?:long|many (?:years|months|weeks|days|sleeps)) (?:is it |are there )?(?:until|till|til|before)';
 const NTH = '<age:n>(?:st|nd|rd|th)';
 const GAP = '(?:age (?:gap|difference)|difference in ages?|gap in ages?)';
 const SUP = '<sup=oldest|youngest|eldest>';
 const TOTAL = '(?:equals?|match(?:es)?|be equal to|be the same as|is the same as|add up to|reach(?:es)?|be)(?: that of)?';
 const SAME = '(?:(?:the )?(?:same )?age (?:as |that )?|as old as )';
 
-const ASK = [
-  '(?:how old|what age) (?:was|were|is|are|am|will|would) <who:g>(?: be| have been| going to be)?',
-  "what (?:is|was|will|would) <who:g>'s age(?: be)?",
-];
-const before = (clause) => ASK.map((ask) => `${ask} ${clause}`);
-const around = (clause) => [...before(clause), ...ASK.map((ask) => `${clause} ${ask}`)];
-
 // --- Rules: first match wins ----------------------------------------------
-
-const rule = (build, patterns, { dated = false } = {}) => ({ build, dated, patterns: patterns.map(compile) });
-
-const SLOTS = { p: '@\\d+', g: "@\\d+(?:(?:'s)? (?:and|or) @\\d+)*", n: '\\d+', e: '~\\d+' };
-
-function compile(source) {
-  const slots = [];
-  const body = source
-    .replaceAll("'s", "(?:'s)?")
-    .replace(/<(\w+)(?::(\w)|=([^>]+))>/g, (_, name, kind, words) => {
-      slots.push({ name, kind });
-      return `(${kind ? SLOTS[kind] : words})`;
-    });
-  return { regex: new RegExp(`^${body}$`), slots, source };
-}
 
 const RULES = [
   // At someone's birth or birthday
-  rule(({ who, child }) => ageAtBirthday(who, child, 0), [
+  rule(ageAtBirth, [
     ...around('(?:when|on the day|the day|at the time) <child:g> (?:was|were|is|am|are) born'),
     ...around("at (?:the time of )?<child:g>'s birth"),
     ...around('when <parent:g> (?:had|gave birth to) <child:g>'),
@@ -218,7 +165,7 @@ const RULES = [
     ...around("(?:at|during|on|for|as of) (?:the )?(?:(?:time|day) of )?(?:<owner:p>'s )?(?:the )?<event:e>"),
     ...around('when (?:(?:<owner:p>|we) )?<event:e>'),
   ]),
-  rule(atLifeEvent, around('when <owner:p> <verb=graduated|graduates|graduate|got married|gets married|get married|retired|retires|retire>')),
+  rule(atLifeEvent, around('when <owner:g> <verb=graduated|graduates|graduate|got married|gets married|get married|were married|was married|retired|retires|retire>')),
 
   // Same age, twice, combined
   rule(sameAge, [
@@ -324,14 +271,18 @@ const RULES = [
     "what (?:will|would) <who:g>'s ages? be",
     'how old (?:am|is|are) <who:g> going to be',
   ], { dated: true }),
+];
 
+const LAST_RULES = [
   rule(missingEvent, before("(?:at|during) (?:(?:the|<owner:p>'s) )?<name=[a-z0-9' ]+>")),
 ];
+
+const ALL_RULES = [...RULES, ...FAMILY_EVENTS, ...BIRTHDAYS, ...MILESTONES, ...RANKINGS, ...FUN_FACTS, ...AGE_SUMS, ...LAST_RULES];
 
 // --- Matching -------------------------------------------------------------
 
 const VOCABULARY = new Set(
-  RULES.flatMap(({ patterns }) => patterns.flatMap(({ source }) => source.replace(/<\w+[:=]/g, ' ').match(/[a-z]+/g))),
+  ALL_RULES.flatMap(({ patterns }) => patterns.flatMap(({ source }) => source.replace(/<\w+[:=]/g, ' ').match(/[a-z]+/g))),
 );
 
 function slotValues(slots, match, { refs, events }) {
@@ -346,13 +297,9 @@ function slotValues(slots, match, { refs, events }) {
   }));
 }
 
-function explainNoMatch({ skeleton, unread }) {
-  if (/@\d+'s @\d+/.test(skeleton)) {
-    return `I can't follow chains such as "my mom's brother" yet. Please use that person's name.`;
-  }
-  if (unread.some((word) => word === 'we' || word === 'us' || word === 'our')) {
-    return 'Who do you mean by "we"? Name the people, such as "me and Mom", or say "everyone".';
-  }
+function explainNoMatch({ skeleton, unread, refs }) {
+  const problem = refs.find((ref) => ref.problem)?.problem;
+  if (problem) return problem;
   if (/\bcombined\b/.test(skeleton)) {
     return 'For combined ages, name two people and who to compare them with, such as "When will my and my sister\'s combined age equal Mom\'s age?"';
   }
@@ -364,12 +311,16 @@ function explainNoMatch({ skeleton, unread }) {
 }
 
 // Turns one reading into intents, or throws Clarify. Returns null when no rule matches.
-function plan(reading, family, today, date) {
-  for (const { build, dated, patterns } of RULES) {
+function plan(reading, context, rawOnly) {
+  const { date } = context;
+  for (const { build, dated, raw, patterns } of ALL_RULES) {
+    if (rawOnly && !raw) continue;
     for (const { regex, slots } of patterns) {
       const match = reading.skeleton.match(regex);
       if (!match) continue;
-      const intents = [build(slotValues(slots, match, reading), { family, today, date })].flat();
+      const built = build(slotValues(slots, match, reading), context);
+      if (!built) continue;
+      const intents = [built].flat();
       if (date && !dated) {
         clarify("I can't combine that question with a date. Ask it without the date, or ask for ages on that date.");
       }
@@ -404,9 +355,80 @@ function calculate(intent, family, today) {
 }
 
 function run(intents, family, today) {
-  const results = intents.map((intent) => calculate(intent, family, today));
+  const results = intents.map((intent) => (intent.description ? intent : calculate(intent, family, today)));
   const lines = [...new Set(results.map((result) => result.description ?? result.error))].join('\n');
-  return results.every((result) => result.error) ? { error: lines } : { description: lines };
+  // "Iris was not born yet at the wedding" is the answer, not a problem with the question.
+  return results.every((result) => result.error && !/ not born yet /.test(result.error)) ? { error: lines } : { description: lines };
+}
+
+// Answers one question or one clause. Returns { result, refs }.
+function answerOne(question, family, today, earlier = []) {
+  const previous = [...new Set(earlier.flatMap((ref) => ref.ids))];
+  const dated = extractDate(question, today);
+  const plans = new Map();
+  let firstProblem;
+  let readings;
+
+  const collect = (text, date, rawOnly) => {
+    readings = readQuestion(text, family, today, earlier);
+    for (const reading of readings) {
+      try {
+        const intents = plan(reading, { family, today, date, previous }, rawOnly);
+        if (intents) plans.set(JSON.stringify(intents), intents);
+      } catch (error) {
+        if (!(error instanceof Clarify)) throw error;
+        firstProblem ??= error.message;
+      }
+    }
+  };
+
+  // "This year" or "on leap day" can be part of the question itself, not a date to calculate for.
+  if (dated.error || dated.text !== question) collect(question, undefined, true);
+  if (!plans.size && !firstProblem && !dated.error) collect(dated.text, dated.date, false);
+  const { skeleton, refs } = readings.at(-1);
+  const fail = (error, reason) => ({ result: { error, reason, skeleton }, refs });
+
+  if (plans.size > 1) return fail('That could mean more than one thing. Please use full names and rephrase.', 'ambiguous');
+  if (plans.size === 1) {
+    const result = run([...plans.values()][0], family, today);
+    return result.error ? fail(result.error, 'calculation') : { result, refs };
+  }
+  // "needs-detail": a rule matched but a person, event or date was missing. "not-understood": no rule matched.
+  if (firstProblem) return fail(firstProblem, 'needs-detail');
+  if (dated.error) return { result: { error: dated.error, reason: 'date' }, refs };
+  return fail(explainNoMatch(readings.at(-1)), 'not-understood');
+}
+
+const QUESTION_WORD = 'how|what|when|who|whose|which|is|are|am|was|were|will|would|did|do|does|has|have|can|could|list|show|make|sort';
+const CLAUSE_BREAK = new RegExp(`[?!;,.]+\\s+|\\s+(?=(?:because|cuz|cos|coz) )|\\s+and\\s+(?=(?:by )?(?:${QUESTION_WORD}|whats|whos|whens)\\b)`, 'i');
+const ASKS = new RegExp(`^(?:${QUESTION_WORD})\\b`);
+// Remarks that change nothing about the answer. Anything else left over stops the whole question.
+const ASIDE = /^(?:(?:its|it is) (?:prob|probably|maybe) .+|(?:i am )?not that .+|just curious|i think .+|because .+|since i am .+|i (?:am|was) born in .+|\w+ says .+|leap or not|(?:rounded|roughly|approximately|about|a guess)(?: is fine| is ok)?|or what|or not|right|ok|in total|(?:and )?what is the (?:exact )?date)$/;
+
+// "How old am I, and when is my birthday?" becomes two answers. Every clause has to be answered,
+// be an opening statement ("I turn 10 tomorrow!") or be a known kind of remark.
+function answerClauses(text, family, today) {
+  const clauses = text.split(CLAUSE_BREAK).map((clause) => stripPoliteness(normalize(clause).replace(/,$/, ''))).filter(Boolean);
+  if (clauses.length < 2 || clauses.length > 6) return null;
+  const answers = [];
+  let refs = [];
+  let opening = true;
+
+  for (const [index, clause] of clauses.entries()) {
+    if (ASIDE.test(clause)) continue;
+    const asks = ASKS.test(clause);
+    const next = answerOne(clause, family, today, refs);
+    if (!next.result.error) {
+      answers.push(next.result.description);
+      opening = false;
+    } else {
+      const states = opening && !asks && next.refs.length > refs.length && /^(?:@|my |our )/.test(next.result.skeleton ?? '')
+        && !/\b(?:then|that|there|it)\b/.test(clauses.slice(index + 1).join(' '));
+      if (!states) return null;
+    }
+    refs = next.refs;
+  }
+  return answers.length ? { description: [...new Set(answers)].join('\n') } : null;
 }
 
 /**
@@ -415,41 +437,17 @@ function run(intents, family, today) {
  * `reason` says which stage failed; `skeleton` is the question as the rules saw it.
  */
 export function answerQuestion(text, family, today = todayISO()) {
-  if (/\d[.,]\d|(?:^|\s)[−-]\s*\d/.test(text)) {
+  const typed = String(text ?? '').replace(/\b\d{1,3}(?:,\d{3})+\b/g, (number) => number.replaceAll(',', ''));
+  if (/\d[.,]\d|(?:^|\s)[−-]\s*\d/.test(typed)) {
     return { error: 'Use whole, positive numbers. For example, try “in 18 months” or “10 years ago”.', reason: 'number-format' };
   }
-  const question = stripPoliteness(normalize(text));
+  const question = stripPoliteness(normalize(typed));
   if (!question) return { error: `Please type a question, such as ${EXAMPLES}`, reason: 'empty' };
   if (/[@~]\d/.test(question)) return { error: UNSUPPORTED, reason: 'reserved-characters' };
   if (!Array.isArray(family) || !family.length) return { error: 'Add yourself and your family first, then ask again.', reason: 'no-family' };
   if (!toISO(...String(today).split('-').map(Number))) return { error: "Today's date is not valid.", reason: 'invalid-today' };
 
-  const dated = extractDate(question, today);
-  if (dated.error) return { error: dated.error, reason: 'date' };
-
-  const plans = new Map();
-  let firstProblem;
-  const readings = readQuestion(dated.text, family);
-  for (const reading of readings) {
-    try {
-      const intents = plan(reading, family, today, dated.date);
-      if (intents) plans.set(JSON.stringify(intents), intents);
-    } catch (error) {
-      if (!(error instanceof Clarify)) throw error;
-      firstProblem ??= error.message;
-    }
-  }
-
-  const { skeleton } = readings.at(-1);
-  if (plans.size > 1) {
-    return { error: 'That could mean more than one thing. Please use full names and rephrase.', reason: 'ambiguous', skeleton };
-  }
-  if (plans.size === 1) {
-    const result = run([...plans.values()][0], family, today);
-    return result.error ? { ...result, reason: 'calculation', skeleton } : result;
-  }
-  // "needs-detail": a rule matched but a person, event or date was missing. "not-understood": no rule matched.
-  return firstProblem
-    ? { error: firstProblem, reason: 'needs-detail', skeleton }
-    : { error: explainNoMatch(readings.at(-1)), reason: 'not-understood', skeleton };
+  const { result } = answerOne(question, family, today);
+  if (!result.error || result.reason === 'calculation') return result;
+  return answerClauses(typed, family, today) ?? result;
 }
